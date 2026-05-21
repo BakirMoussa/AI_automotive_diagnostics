@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ECU Diagnostic Center</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:        #09080c;
+    --surface:   #110f17;
+    --surface2:  #18151f;
+    --surface3:  #201c29;
+    --border:    #2a2235;
+    --border2:   #352840;
+    --text:      #d5cfe5;
+    --muted:     #5a4f72;
+    --dim:       #2e2640;
+
+    --critical:  #f04040;
+    --high:      #f07030;
+    --medium:    #f0b030;
+    --low:       #50c878;
+    --info:      #7060f0;
+
+    --accent:    #c060f0;
+    --accent2:   #8040d0;
+
+    --green:     #3dd68c;
+    --red:       #f05050;
+    --amber:     #f0a830;
+
+    --font-mono: 'Share Tech Mono', monospace;
+    --font-body: 'Barlow', sans-serif;
+    --font-cond: 'Barlow Condensed', sans-serif;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-body);
+    font-size: 13px;
+    min-height: 100vh;
+    padding: 12px 16px 24px;
+    background-image:
+      radial-gradient(ellipse 60% 35% at 50% -5%, rgba(192,96,240,0.07) 0%, transparent 65%),
+      repeating-linear-gradient(0deg, transparent, transparent 39px, rgba(42,34,53,0.25) 40px),
+      repeating-linear-gradient(90deg, transparent, transparent 39px, rgba(42,34,53,0.25) 40px);
+  }
+
+  /* ── HEADER ───────────────────────────────────────────────── */
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    margin-bottom: 12px;
+    position: relative;
+    overflow: hidden;
+  }
+  .header::before {
+    content: '';
+    position: absolute;
+    left: 0; top: 0; bottom: 0;
+    width: 3px;
+    background: linear-gradient(180deg, var(--critical), var(--accent));
+  }
+  .header-left { display: flex; align-items: center; gap: 12px; padding-left: 8px; }
+  .logo { font-family: var(--font-cond); font-size: 20px; font-weight: 700; letter-spacing: 0.08em; color: #fff; }
+  .logo span { color: var(--accent); }
+  .logo-sub { font-family: var(--font-mono); font-size: 10px; color: var(--muted); letter-spacing: 0.06em; margin-top: 1px; }
+  .divider { width: 1px; height: 28px; background: var(--border2); }
+
+  .header-right { display: flex; align-items: center; gap: 16px; }
+
+  .status-pill {
+    display: flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border-radius: 4px;
+    font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.05em;
+    border: 1px solid; transition: all 0.3s;
+  }
+  .status-pill.connecting { color: var(--amber); border-color: rgba(240,168,48,0.3); background: rgba(240,168,48,0.05); }
+  .status-pill.live       { color: var(--green); border-color: rgba(61,214,140,0.3); background: rgba(61,214,140,0.05); }
+  .status-pill.offline    { color: var(--red);   border-color: rgba(240,80,80,0.3);  background: rgba(240,80,80,0.05); }
+  .status-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .status-pill.live .status-dot { animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.4;transform:scale(0.7)} }
+
+  .event-counter { font-family: var(--font-mono); font-size: 10px; color: var(--muted); }
+  .event-counter span { color: var(--text); }
+
+  .poll-control { display: flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 10px; color: var(--muted); }
+  .poll-select {
+    background: var(--surface2); border: 1px solid var(--border2);
+    color: var(--text); font-family: var(--font-mono); font-size: 10px;
+    padding: 3px 6px; border-radius: 3px; cursor: pointer; outline: none;
+  }
+  .poll-select:hover { border-color: var(--accent); }
+
+  /* ── LAYOUT ───────────────────────────────────────────────── */
+  .layout {
+    display: grid;
+    grid-template-columns: 300px 1fr;
+    gap: 10px;
+    align-items: start;
+  }
+
+  /* ── EVENT LIST (left column) ─────────────────────────────── */
+  .event-list-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+    position: sticky;
+    top: 12px;
+  }
+  .panel-header {
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+    font-family: var(--font-cond); font-size: 11px; font-weight: 600;
+    letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .clear-btn {
+    font-family: var(--font-mono); font-size: 9px; color: var(--muted);
+    cursor: pointer; padding: 2px 6px; border: 1px solid var(--border2);
+    border-radius: 3px; background: none; transition: all 0.2s;
+  }
+  .clear-btn:hover { color: var(--red); border-color: var(--red); }
+
+  .event-list { max-height: calc(100vh - 120px); overflow-y: auto; }
+  .event-list::-webkit-scrollbar { width: 3px; }
+  .event-list::-webkit-scrollbar-track { background: transparent; }
+  .event-list::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+
+  .event-item {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+    transition: background 0.15s;
+    position: relative;
+  }
+  .event-item:hover { background: var(--surface2); }
+  .event-item.selected { background: var(--surface3); }
+  .event-item.selected::before {
+    content: '';
+    position: absolute;
+    left: 0; top: 0; bottom: 0;
+    width: 2px;
+    background: var(--accent);
+  }
+
+  .event-item-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+  .event-time { font-family: var(--font-mono); font-size: 10px; color: var(--muted); }
+  .sev-badge {
+    font-family: var(--font-cond); font-size: 10px; font-weight: 700;
+    letter-spacing: 0.08em; padding: 1px 6px; border-radius: 3px;
+  }
+  .sev-critical { background: rgba(240,64,64,0.2);  color: var(--critical); border: 1px solid rgba(240,64,64,0.3); }
+  .sev-high     { background: rgba(240,112,48,0.2); color: var(--high);     border: 1px solid rgba(240,112,48,0.3); }
+  .sev-medium   { background: rgba(240,176,48,0.2); color: var(--medium);   border: 1px solid rgba(240,176,48,0.3); }
+  .sev-low      { background: rgba(80,200,120,0.2); color: var(--low);      border: 1px solid rgba(80,200,120,0.3); }
+
+  .event-score { font-family: var(--font-mono); font-size: 11px; color: var(--text); margin-bottom: 4px; }
+  .event-sensors { display: flex; flex-wrap: wrap; gap: 3px; }
+  .sensor-tag {
+    font-family: var(--font-mono); font-size: 9px; color: var(--muted);
+    background: var(--surface3); border: 1px solid var(--border2);
+    padding: 1px 5px; border-radius: 2px;
+  }
+
+  .empty-state {
+    padding: 40px 20px;
+    text-align: center;
+    font-family: var(--font-mono); font-size: 11px; color: var(--dim);
+    line-height: 1.8;
+  }
+  .empty-icon { font-size: 28px; margin-bottom: 12px; opacity: 0.3; }
+
+  /* ── DETAIL PANEL (right column) ──────────────────────────── */
+  .detail-panel {
+    display: flex; flex-direction: column; gap: 10px;
+  }
+
+  .detail-placeholder {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 6px; padding: 60px 20px;
+    text-align: center; font-family: var(--font-mono); font-size: 11px;
+    color: var(--dim); line-height: 1.8;
+  }
+  .detail-placeholder .ph-icon { font-size: 32px; margin-bottom: 16px; opacity: 0.2; }
+
+  /* Score + sensors row */
+  .detail-top { display: grid; grid-template-columns: 180px 1fr; gap: 10px; }
+
+  .score-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 6px; padding: 12px 14px;
+  }
+  .score-label { font-family: var(--font-cond); font-size: 10px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+  .score-value { font-family: var(--font-mono); font-size: 32px; color: #fff; line-height: 1; }
+  .score-vs { font-family: var(--font-mono); font-size: 10px; color: var(--muted); margin-top: 4px; }
+  .score-ratio { font-family: var(--font-mono); font-size: 18px; margin-top: 6px; }
+  .score-ratio.crit { color: var(--critical); }
+  .score-ratio.high { color: var(--high); }
+  .score-ratio.med  { color: var(--medium); }
+
+  .sensors-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 6px; padding: 12px 14px;
+  }
+  .sensors-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 6px; }
+  .sensor-row {
+    background: var(--surface2); border: 1px solid var(--border);
+    border-radius: 4px; padding: 6px 8px;
+  }
+  .sensor-row.flagged { border-color: var(--critical); background: rgba(240,64,64,0.06); }
+  .sensor-row-name { font-family: var(--font-cond); font-size: 10px; font-weight: 600; letter-spacing: 0.06em; color: var(--muted); text-transform: uppercase; }
+  .sensor-row.flagged .sensor-row-name { color: var(--critical); }
+  .sensor-row-err { font-family: var(--font-mono); font-size: 11px; color: var(--text); margin-top: 2px; }
+
+  /* DTC row */
+  .dtc-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 6px; padding: 10px 14px;
+  }
+  .dtc-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .dtc-item {
+    display: flex; flex-direction: column; gap: 2px;
+    background: var(--surface2); border: 1px solid var(--border2);
+    border-radius: 4px; padding: 6px 10px;
+  }
+  .dtc-code { font-family: var(--font-mono); font-size: 12px; font-weight: 600; color: var(--amber); }
+  .dtc-desc { font-family: var(--font-body); font-size: 11px; color: var(--muted); }
+  .dtc-none { font-family: var(--font-mono); font-size: 11px; color: var(--dim); margin-top: 6px; }
+
+  /* LLM cards */
+  .llm-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+  .llm-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 6px; overflow: hidden;
+  }
+  .llm-card-header {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 12px; border-bottom: 1px solid var(--border);
+    background: var(--surface2);
+  }
+  .role-badge {
+    font-family: var(--font-cond); font-size: 11px; font-weight: 700;
+    letter-spacing: 0.1em; padding: 2px 8px; border-radius: 3px;
+  }
+  .role-driver   { background: rgba(80,200,120,0.15); color: var(--low);    border: 1px solid rgba(80,200,120,0.3); }
+  .role-mechanic { background: rgba(112,96,240,0.15); color: #a090f0;       border: 1px solid rgba(112,96,240,0.3); }
+  .llm-card-body {
+    padding: 14px;
+    font-size: 13px;
+    line-height: 1.7;
+    color: var(--text);
+    min-height: 120px;
+  }
+  .llm-card-body.placeholder { color: var(--dim); font-family: var(--font-mono); font-size: 11px; }
+  .llm-card-body.mechanic-body { font-family: var(--font-mono); font-size: 11px; line-height: 1.8; white-space: pre-wrap; }
+
+  /* History chart */
+  .chart-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 6px; padding: 12px 14px;
+  }
+
+  /* ── TOAST ────────────────────────────────────────────────── */
+  .toast {
+    position: fixed; bottom: 20px; right: 20px;
+    background: var(--surface2); border: 1px solid var(--critical);
+    border-left: 4px solid var(--critical);
+    border-radius: 6px; padding: 12px 16px;
+    max-width: 320px; z-index: 200;
+    transform: translateX(120%);
+    transition: transform 0.3s ease;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+  }
+  .toast.show { transform: translateX(0); }
+  .toast-label { font-family: var(--font-cond); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; color: var(--critical); margin-bottom: 4px; }
+  .toast-msg { font-size: 12px; color: var(--text); line-height: 1.5; }
+  .toast-close { position: absolute; top: 8px; right: 10px; cursor: pointer; color: var(--muted); font-size: 14px; }
+
+  /* ── FOOTER ───────────────────────────────────────────────── */
+  .footer {
+    display: flex; justify-content: space-between;
+    padding: 6px 12px; margin-top: 10px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 6px; font-family: var(--font-mono); font-size: 10px; color: var(--muted);
+  }
+  .footer-stats { display: flex; gap: 20px; }
+  .footer-stat span { color: var(--text); }
+
+  /* ── NEW EVENT FLASH ──────────────────────────────────────── */
+  @keyframes flash-border {
+    0%,100% { border-color: var(--border); }
+    50%      { border-color: var(--critical); }
+  }
+  .new-event { animation: flash-border 0.5s ease 3; }
+</style>
+</head>
+<body>
+
+<!-- Header -->
+<div class="header">
+  <div class="header-left">
+    <div>
+      <div class="logo">ECU<span>DIAG</span></div>
+      <div class="logo-sub">CLOUD BACKEND · ALERT &amp; DIAGNOSTIC CENTER</div>
+    </div>
+    <div class="divider"></div>
+    <div class="event-counter">EVENTS <span id="event-count">0</span></div>
+  </div>
+  <div class="header-right">
+    <div class="poll-control">
+      POLL
+      <select class="poll-select" id="poll-interval">
+        <option value="1000">1 s</option>
+        <option value="2000" selected>2 s</option>
+        <option value="5000">5 s</option>
+      </select>
+    </div>
+    <div class="status-pill connecting" id="status-pill">
+      <div class="status-dot"></div>
+      <span id="status-text">CONNECTING</span>
+    </div>
+  </div>
+</div>
+
+<!-- Main layout -->
+<div class="layout">
+
+  <!-- Left: event history list -->
+  <div class="event-list-panel">
+    <div class="panel-header">
+      Anomaly Events
+      <button class="clear-btn" onclick="clearEvents()">CLEAR</button>
+    </div>
+    <div class="event-list" id="event-list">
+      <div class="empty-state">
+        <div class="empty-icon">◎</div>
+        No anomaly events yet.<br>
+        Waiting for edge device<br>
+        to transmit a buffer…
+      </div>
+    </div>
+  </div>
+
+  <!-- Right: detail view -->
+  <div class="detail-panel" id="detail-panel">
+    <div class="detail-placeholder">
+      <div class="ph-icon">⬡</div>
+      Select an event from the list<br>
+      or wait for the next anomaly detection
+    </div>
+  </div>
+
+</div>
+
+<!-- Footer -->
+<div class="footer">
+  <div class="footer-stats">
+    <div class="footer-stat">POLLS <span id="stat-polls">0</span></div>
+    <div class="footer-stat">ERRORS <span id="stat-errors">0</span></div>
+    <div class="footer-stat">LAST POLL <span id="stat-time">—</span></div>
+  </div>
+  <div>FRONTEND 2 · DIAGNOSTIC CENTER · CLOUD BACKEND → localhost:5002</div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast">
+  <div class="toast-label">⚠ DRIVER ALERT</div>
+  <div class="toast-msg" id="toast-msg"></div>
+  <div class="toast-close" onclick="closeToast()">✕</div>
+</div>
+
+
+<script>
+// ── CONFIG ─────────────────────────────────────────────────────
+const BACKEND_URL = 'http://localhost:5002';
+const ALL_SENSORS = [
+  'coolant_temp','manifold_pressure','rpm','speed',
+  'intake_temp','mass_air_flow','throttle_pos','ambient_temp','accel_pedal'
+];
+
+// ── STATE ───────────────────────────────────────────────────────
+let events       = [];       // all events, newest first
+let selectedIdx  = null;     // index into events[] of selected item
+let pollInterval = 2000;
+let pollTimer    = null;
+let pollCount    = 0;
+let errorCount   = 0;
+let lastEventTs  = null;
+let toastTimer   = null;
+
+// ── HELPERS ─────────────────────────────────────────────────────
+function setStatus(state) {
+  const pill = document.getElementById('status-pill');
+  const text = document.getElementById('status-text');
+  pill.className = 'status-pill ' + state;
+  text.textContent = state.toUpperCase();
+}
+
+function fmtTime(ts) {
+  return new Date(ts * 1000).toLocaleTimeString();
+}
+
+function sevClass(sev) {
+  return 'sev-' + (sev || 'medium');
+}
+
+function ratioClass(ratio) {
+  if (ratio >= 5)  return 'crit';
+  if (ratio >= 2)  return 'high';
+  return 'med';
+}
+
+function shortName(sensor) {
+  const map = {
+    coolant_temp: 'COOLANT', manifold_pressure: 'MAP',
+    rpm: 'RPM', speed: 'SPEED', intake_temp: 'INTAKE',
+    mass_air_flow: 'MAF', throttle_pos: 'TPS',
+    ambient_temp: 'AMB', accel_pedal: 'ACCEL'
+  };
+  return map[sensor] || sensor.toUpperCase().slice(0, 6);
+}
+
+// ── TOAST ────────────────────────────────────────────────────────
+function showToast(msg) {
+  document.getElementById('toast-msg').textContent = msg;
+  document.getElementById('toast').classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(closeToast, 9000);
+}
+function closeToast() {
+  document.getElementById('toast').classList.remove('show');
+}
+
+// ── EVENT LIST ───────────────────────────────────────────────────
+function renderEventList() {
+  const container = document.getElementById('event-list');
+  document.getElementById('event-count').textContent = events.length;
+
+  if (events.length === 0) {
+    container.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-icon">◎</div>
+        No anomaly events yet.<br>
+        Waiting for edge device<br>
+        to transmit a buffer…
+      </div>`;
+    return;
+  }
+
+  container.innerHTML = events.map((ev, i) => {
+    const sev       = ev.diagnosis?.severity || 'medium';
+    const sensors   = ev.anomalous_sensors || [];
+    const ratio     = (ev.anomaly_score / ev.threshold).toFixed(1);
+    const isSelected = i === selectedIdx;
+
+    return `
+      <div class="event-item ${isSelected ? 'selected' : ''}" id="event-item-${i}" onclick="selectEvent(${i})">
+        <div class="event-item-top">
+          <span class="event-time">${fmtTime(ev.timestamp)}</span>
+          <span class="sev-badge ${sevClass(sev)}">${sev.toUpperCase()}</span>
+        </div>
+        <div class="event-score">MSE ${ev.anomaly_score.toFixed(5)} &nbsp;·&nbsp; ${ratio}× threshold</div>
+        <div class="event-sensors">
+          ${sensors.slice(0, 4).map(s => `<span class="sensor-tag">${shortName(s.sensor)}</span>`).join('')}
+          ${sensors.length > 4 ? `<span class="sensor-tag">+${sensors.length - 4}</span>` : ''}
+        </div>
+      </div>`;
+  }).join('');
+}
+
+// ── DETAIL PANEL ────────────────────────────────────────────────
+function renderDetail(ev) {
+  if (!ev) return;
+
+  const sev      = ev.diagnosis?.severity || 'medium';
+  const ratio    = ev.anomaly_score / ev.threshold;
+  const sensors  = ev.anomalous_sensors || [];
+  const dtcs     = ev.dtcs || [];
+  const diag     = ev.diagnosis || {};
+  const flagged  = new Set(sensors.map(s => s.sensor));
+
+  // Sensor error rows for ALL sensors, flagging anomalous ones
+  const sensorRows = ALL_SENSORS.map(s => {
+    const found = sensors.find(a => a.sensor === s);
+    const isFlagged = flagged.has(s);
+    return `
+      <div class="sensor-row ${isFlagged ? 'flagged' : ''}">
+        <div class="sensor-row-name">${shortName(s)}</div>
+        <div class="sensor-row-err">${found ? found.error.toFixed(6) : '—'}</div>
+      </div>`;
+  }).join('');
+
+  const dtcHtml = dtcs.length
+    ? dtcs.map(d => `
+        <div class="dtc-item">
+          <span class="dtc-code">${d.code}</span>
+          <span class="dtc-desc">${d.description}</span>
+        </div>`).join('')
+    : '<div class="dtc-none">No DTCs detected</div>';
+
+  document.getElementById('detail-panel').innerHTML = `
+
+    <!-- Score + sensor errors -->
+    <div class="detail-top">
+      <div class="score-card">
+        <div class="score-label">Anomaly Score</div>
+        <div class="score-value">${ev.anomaly_score.toFixed(5)}</div>
+        <div class="score-vs">threshold: ${ev.threshold.toFixed(5)}</div>
+        <div class="score-ratio ${ratioClass(ratio)}">${ratio.toFixed(1)}× above</div>
+        <div style="margin-top:8px">
+          <span class="sev-badge ${sevClass(sev)}" style="font-size:11px">${sev.toUpperCase()}</span>
+        </div>
+        <div style="font-family:var(--font-mono);font-size:10px;color:var(--muted);margin-top:8px">
+          ${fmtTime(ev.timestamp)}<br>
+          ${ev.buffer_pages} pages transmitted
+        </div>
+      </div>
+
+      <div class="sensors-card">
+        <div class="panel-header" style="padding:0 0 6px 0;border:none">Sensor Reconstruction Errors</div>
+        <div class="sensors-grid">${sensorRows}</div>
+      </div>
+    </div>
+
+    <!-- DTCs -->
+    <div class="dtc-card">
+      <div class="panel-header" style="padding:0 0 6px 0;border:none">Fault Codes (DTCs)</div>
+      <div class="dtc-list">${dtcHtml}</div>
+    </div>
+
+    <!-- LLM outputs -->
+    <div class="llm-row">
+      <div class="llm-card">
+        <div class="llm-card-header">
+          <span class="role-badge role-driver">DRIVER</span>
+          <span style="font-size:11px;color:var(--muted)">plain language guidance</span>
+        </div>
+        <div class="llm-card-body">${diag.driver_message || 'No diagnosis available.'}</div>
+      </div>
+      <div class="llm-card">
+        <div class="llm-card-header">
+          <span class="role-badge role-mechanic">MECHANIC</span>
+          <span style="font-size:11px;color:var(--muted)">technical report</span>
+        </div>
+        <div class="llm-card-body mechanic-body">${diag.mechanic_report || 'No report available.'}</div>
+      </div>
+    </div>
+  `;
+}
+
+function selectEvent(idx) {
+  selectedIdx = idx;
+  renderEventList();
+  renderDetail(events[idx]);
+}
+
+function clearEvents() {
+  events = [];
+  selectedIdx = null;
+  lastEventTs = null;
+  renderEventList();
+  document.getElementById('detail-panel').innerHTML = `
+    <div class="detail-placeholder">
+      <div class="ph-icon">⬡</div>
+      Select an event from the list<br>
+      or wait for the next anomaly detection
+    </div>`;
+}
+
+// ── POLLING ──────────────────────────────────────────────────────
+async function poll() {
+  pollCount++;
+  document.getElementById('stat-polls').textContent = pollCount;
+  document.getElementById('stat-time').textContent  = new Date().toTimeString().slice(0, 8);
+
+  try {
+    // Poll /history to get all events (newer than what we have)
+    const resp = await fetch(`${BACKEND_URL}/history`, { cache: 'no-store' });
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+
+    const data = await resp.json();
+    setStatus('live');
+
+    const incoming = data.events || [];   // newest first from backend
+
+    if (incoming.length === 0) return;
+
+    // Check if there's a new event we haven't seen
+    const newestTs = incoming[0].timestamp;
+    if (newestTs === lastEventTs) return;   // nothing new
+
+    // Find events we don't have yet
+    const newEvents = lastEventTs
+      ? incoming.filter(e => e.timestamp > lastEventTs)
+      : incoming;
+
+    if (newEvents.length === 0) return;
+
+    lastEventTs = newestTs;
+
+    // Prepend new events (newest first)
+    events = [...newEvents, ...events].slice(0, 50);   // keep max 50
+
+    renderEventList();
+
+    // Auto-select the newest event
+    selectEvent(0);
+
+    // Flash the list panel
+    document.querySelector('.event-list-panel').classList.add('new-event');
+    setTimeout(() => document.querySelector('.event-list-panel').classList.remove('new-event'), 1600);
+
+    // Toast for driver message
+    const drMsg = newEvents[0].diagnosis?.driver_message;
+    if (drMsg) showToast(drMsg.split('.')[0] + '.');
+
+  } catch (err) {
+    errorCount++;
+    document.getElementById('stat-errors').textContent = errorCount;
+    setStatus('offline');
+  }
+}
+
+// ── POLL INTERVAL CONTROL ────────────────────────────────────────
+function startPolling(interval) {
+  if (pollTimer) clearInterval(pollTimer);
+  pollInterval = interval;
+  pollTimer = setInterval(poll, pollInterval);
+  poll();
+}
+
+document.getElementById('poll-interval').addEventListener('change', function () {
+  startPolling(parseInt(this.value));
+});
+
+// ── START ────────────────────────────────────────────────────────
+startPolling(pollInterval);
+</script>
+</body>
+</html>

@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ECU Live Monitor</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:         #080c10;
+    --surface:    #0d1117;
+    --surface2:   #131920;
+    --surface3:   #1a2130;
+    --border:     #1e2d3d;
+    --border2:    #243447;
+    --text:       #cdd9e5;
+    --muted:      #4a6278;
+    --dim:        #2a3f52;
+
+    --rpm:        #f0c040;
+    --speed:      #40c8f0;
+    --coolant:    #f04060;
+    --intake:     #f08040;
+    --manifold:   #a060f0;
+    --maf:        #40f0a0;
+    --throttle:   #f06090;
+    --ambient:    #60a0f0;
+    --accel:      #f0a040;
+
+    --green:      #3dd68c;
+    --red:        #f05050;
+    --amber:      #f0b040;
+
+    --font-mono: 'Share Tech Mono', monospace;
+    --font-body: 'Barlow', sans-serif;
+    --font-cond: 'Barlow Condensed', sans-serif;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-body);
+    font-size: 13px;
+    min-height: 100vh;
+    padding: 12px 16px 24px;
+    background-image:
+      radial-gradient(ellipse 80% 40% at 50% -10%, rgba(64,160,240,0.06) 0%, transparent 70%),
+      repeating-linear-gradient(0deg, transparent, transparent 39px, rgba(30,45,61,0.3) 40px),
+      repeating-linear-gradient(90deg, transparent, transparent 39px, rgba(30,45,61,0.3) 40px);
+  }
+
+  /* ── HEADER ──────────────────────────────────────────────── */
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    margin-bottom: 12px;
+    position: relative;
+    overflow: hidden;
+  }
+  .header::before {
+    content: '';
+    position: absolute;
+    left: 0; top: 0; bottom: 0;
+    width: 3px;
+    background: linear-gradient(180deg, var(--speed), var(--rpm));
+  }
+
+  .header-left { display: flex; align-items: center; gap: 12px; padding-left: 8px; }
+  .header-logo {
+    font-family: var(--font-cond);
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: #fff;
+  }
+  .header-logo span { color: var(--speed); }
+  .header-sub {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--muted);
+    letter-spacing: 0.06em;
+  }
+  .header-divider { width: 1px; height: 28px; background: var(--border2); margin: 0 4px; }
+
+  .header-right { display: flex; align-items: center; gap: 16px; }
+
+  .status-pill {
+    display: flex; align-items: center; gap: 6px;
+    padding: 4px 10px;
+    border-radius: 4px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    letter-spacing: 0.05em;
+    border: 1px solid;
+    transition: all 0.3s;
+  }
+  .status-pill.connecting { color: var(--amber); border-color: rgba(240,176,64,0.3); background: rgba(240,176,64,0.05); }
+  .status-pill.live       { color: var(--green); border-color: rgba(61,214,140,0.3); background: rgba(61,214,140,0.05); }
+  .status-pill.offline    { color: var(--red);   border-color: rgba(240,80,80,0.3);  background: rgba(240,80,80,0.05); }
+  .status-dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: currentColor;
+  }
+  .status-pill.live .status-dot { animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50%       { opacity: 0.4; transform: scale(0.7); }
+  }
+
+  .poll-control {
+    display: flex; align-items: center; gap: 6px;
+    font-family: var(--font-mono); font-size: 10px; color: var(--muted);
+  }
+  .poll-select {
+    background: var(--surface2); border: 1px solid var(--border2);
+    color: var(--text); font-family: var(--font-mono); font-size: 10px;
+    padding: 3px 6px; border-radius: 3px; cursor: pointer;
+    outline: none;
+  }
+  .poll-select:hover { border-color: var(--speed); }
+
+  .row-counter {
+    font-family: var(--font-mono); font-size: 10px; color: var(--muted);
+  }
+  .row-counter span { color: var(--text); }
+
+  /* ── SENSOR GRID ─────────────────────────────────────────── */
+  .sensor-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .sensor-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 12px;
+    position: relative;
+    overflow: hidden;
+    transition: border-color 0.2s;
+  }
+  .sensor-card::after {
+    content: '';
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    height: 2px;
+    background: var(--accent, #444);
+    transform: scaleX(var(--fill, 0));
+    transform-origin: left;
+    transition: transform 0.4s ease;
+    border-radius: 0 0 0 6px;
+  }
+  .sensor-card.anomaly { border-color: var(--red); }
+  .sensor-card.anomaly::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: rgba(240,80,80,0.04);
+    pointer-events: none;
+  }
+
+  .sensor-top {
+    display: flex; justify-content: space-between; align-items: flex-start;
+    margin-bottom: 6px;
+  }
+  .sensor-label {
+    font-family: var(--font-cond);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    text-transform: uppercase;
+  }
+  .sensor-icon { font-size: 14px; opacity: 0.6; }
+
+  .sensor-value {
+    font-family: var(--font-mono);
+    font-size: 28px;
+    font-weight: 400;
+    color: #fff;
+    line-height: 1;
+    letter-spacing: -0.02em;
+    transition: color 0.3s;
+  }
+  .sensor-value.updating { color: var(--accent, #fff); }
+
+  .sensor-unit {
+    font-family: var(--font-cond);
+    font-size: 12px;
+    color: var(--muted);
+    margin-left: 3px;
+    font-weight: 500;
+  }
+
+  .sensor-bar-track {
+    height: 3px;
+    background: var(--surface3);
+    border-radius: 2px;
+    margin-top: 8px;
+    overflow: hidden;
+  }
+  .sensor-bar-fill {
+    height: 100%;
+    background: var(--accent, #444);
+    border-radius: 2px;
+    width: 0%;
+    transition: width 0.4s ease;
+    opacity: 0.7;
+  }
+
+  .sensor-range {
+    display: flex; justify-content: space-between;
+    margin-top: 3px;
+    font-family: var(--font-mono); font-size: 9px; color: var(--dim);
+  }
+
+  /* ── CHART PANEL ─────────────────────────────────────────── */
+  .chart-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 12px 16px;
+    margin-bottom: 12px;
+  }
+  .chart-header {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 10px;
+  }
+  .chart-title {
+    font-family: var(--font-cond);
+    font-size: 12px; font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .chart-legend {
+    display: flex; gap: 14px;
+  }
+  .legend-item {
+    display: flex; align-items: center; gap: 5px;
+    font-family: var(--font-mono); font-size: 10px; color: var(--muted);
+  }
+  .legend-dot { width: 8px; height: 2px; border-radius: 1px; }
+
+  canvas { display: block; }
+
+  /* ── FOOTER ──────────────────────────────────────────────── */
+  .footer {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 6px 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-family: var(--font-mono); font-size: 10px; color: var(--muted);
+  }
+  .footer-left { display: flex; gap: 20px; }
+  .footer-stat span { color: var(--text); }
+
+  /* ── WAITING OVERLAY ──────────────────────────────────────── */
+  .waiting {
+    position: fixed; inset: 0;
+    background: rgba(8,12,16,0.92);
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: 12px;
+    z-index: 100;
+    backdrop-filter: blur(4px);
+  }
+  .waiting.hidden { display: none; }
+  .waiting-title {
+    font-family: var(--font-cond); font-size: 22px; font-weight: 700;
+    letter-spacing: 0.1em; color: #fff;
+  }
+  .waiting-sub {
+    font-family: var(--font-mono); font-size: 11px; color: var(--muted);
+  }
+  .waiting-spinner {
+    width: 32px; height: 32px;
+    border: 2px solid var(--border2);
+    border-top-color: var(--speed);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+</style>
+</head>
+<body>
+
+<!-- Waiting overlay -->
+<div class="waiting" id="waiting">
+  <div class="waiting-spinner"></div>
+  <div class="waiting-title">ECU MONITOR</div>
+  <div class="waiting-sub" id="waiting-msg">Connecting to simulator at localhost:5000 ...</div>
+</div>
+
+<!-- Header -->
+<div class="header">
+  <div class="header-left">
+    <div>
+      <div class="header-logo">ECU<span>LIVE</span></div>
+      <div class="header-sub">SEAT LEON · OBD-II · 9 SENSORS</div>
+    </div>
+    <div class="header-divider"></div>
+    <div class="row-counter">ROW <span id="row-idx">—</span></div>
+  </div>
+  <div class="header-right">
+    <div class="poll-control">
+      POLL
+      <select class="poll-select" id="poll-interval">
+        <option value="250">250 ms</option>
+        <option value="500" selected>500 ms</option>
+        <option value="1000">1 s</option>
+        <option value="2000">2 s</option>
+      </select>
+    </div>
+    <div class="status-pill connecting" id="status-pill">
+      <div class="status-dot"></div>
+      <span id="status-text">CONNECTING</span>
+    </div>
+  </div>
+</div>
+
+<!-- Sensor grid -->
+<div class="sensor-grid" id="sensor-grid">
+
+  <div class="sensor-card" id="card-rpm" style="--accent: var(--rpm)">
+    <div class="sensor-top">
+      <div class="sensor-label">Engine RPM</div>
+      <div class="sensor-icon">⚙</div>
+    </div>
+    <div><span class="sensor-value" id="val-rpm">—</span><span class="sensor-unit">rpm</span></div>
+    <div class="sensor-bar-track"><div class="sensor-bar-fill" id="bar-rpm"></div></div>
+    <div class="sensor-range"><span>0</span><span>4000</span></div>
+  </div>
+
+  <div class="sensor-card" id="card-speed" style="--accent: var(--speed)">
+    <div class="sensor-top">
+      <div class="sensor-label">Vehicle Speed</div>
+      <div class="sensor-icon">◈</div>
+    </div>
+    <div><span class="sensor-value" id="val-speed">—</span><span class="sensor-unit">km/h</span></div>
+    <div class="sensor-bar-track"><div class="sensor-bar-fill" id="bar-speed"></div></div>
+    <div class="sensor-range"><span>0</span><span>200</span></div>
+  </div>
+
+  <div class="sensor-card" id="card-throttle" style="--accent: var(--throttle)">
+    <div class="sensor-top">
+      <div class="sensor-label">Throttle Position</div>
+      <div class="sensor-icon">◎</div>
+    </div>
+    <div><span class="sensor-value" id="val-throttle">—</span><span class="sensor-unit">%</span></div>
+    <div class="sensor-bar-track"><div class="sensor-bar-fill" id="bar-throttle"></div></div>
+    <div class="sensor-range"><span>0</span><span>100</span></div>
+  </div>
+
+  <div class="sensor-card" id="card-coolant" style="--accent: var(--coolant)">
+    <div class="sensor-top">
+      <div class="sensor-label">Coolant Temp</div>
+      <div class="sensor-icon">⬡</div>
+    </div>
+    <div><span class="sensor-value" id="val-coolant">—</span><span class="sensor-unit">°C</span></div>
+    <div class="sensor-bar-track"><div class="sensor-bar-fill" id="bar-coolant"></div></div>
+    <div class="sensor-range"><span>0</span><span>120</span></div>
+  </div>
+
+  <div class="sensor-card" id="card-manifold" style="--accent: var(--manifold)">
+    <div class="sensor-top">
+      <div class="sensor-label">Manifold Pressure</div>
+      <div class="sensor-icon">⊕</div>
+    </div>
+    <div><span class="sensor-value" id="val-manifold">—</span><span class="sensor-unit">kPa</span></div>
+    <div class="sensor-bar-track"><div class="sensor-bar-fill" id="bar-manifold"></div></div>
+    <div class="sensor-range"><span>0</span><span>250</span></div>
+  </div>
+
+  <div class="sensor-card" id="card-maf" style="--accent: var(--maf)">
+    <div class="sensor-top">
+      <div class="sensor-label">Mass Air Flow</div>
+      <div class="sensor-icon">≋</div>
+    </div>
+    <div><span class="sensor-value" id="val-maf">—</span><span class="sensor-unit">g/s</span></div>
+    <div class="sensor-bar-track"><div class="sensor-bar-fill" id="bar-maf"></div></div>
+    <div class="sensor-range"><span>0</span><span>120</span></div>
+  </div>
+
+  <div class="sensor-card" id="card-intake" style="--accent: var(--intake)">
+    <div class="sensor-top">
+      <div class="sensor-label">Intake Air Temp</div>
+      <div class="sensor-icon">↑</div>
+    </div>
+    <div><span class="sensor-value" id="val-intake">—</span><span class="sensor-unit">°C</span></div>
+    <div class="sensor-bar-track"><div class="sensor-bar-fill" id="bar-intake"></div></div>
+    <div class="sensor-range"><span>0</span><span>150</span></div>
+  </div>
+
+  <div class="sensor-card" id="card-accel" style="--accent: var(--accel)">
+    <div class="sensor-top">
+      <div class="sensor-label">Accel Pedal</div>
+      <div class="sensor-icon">▷</div>
+    </div>
+    <div><span class="sensor-value" id="val-accel">—</span><span class="sensor-unit">%</span></div>
+    <div class="sensor-bar-track"><div class="sensor-bar-fill" id="bar-accel"></div></div>
+    <div class="sensor-range"><span>0</span><span>100</span></div>
+  </div>
+
+  <div class="sensor-card" id="card-ambient" style="--accent: var(--ambient)">
+    <div class="sensor-top">
+      <div class="sensor-label">Ambient Temp</div>
+      <div class="sensor-icon">○</div>
+    </div>
+    <div><span class="sensor-value" id="val-ambient">—</span><span class="sensor-unit">°C</span></div>
+    <div class="sensor-bar-track"><div class="sensor-bar-fill" id="bar-ambient"></div></div>
+    <div class="sensor-range"><span>0</span><span>50</span></div>
+  </div>
+
+</div>
+
+<!-- Rolling chart -->
+<div class="chart-panel">
+  <div class="chart-header">
+    <div class="chart-title">Rolling History — Last 60 Readings</div>
+    <div class="chart-legend">
+      <div class="legend-item"><div class="legend-dot" style="background:var(--rpm)"></div>RPM ÷40</div>
+      <div class="legend-item"><div class="legend-dot" style="background:var(--speed)"></div>Speed</div>
+      <div class="legend-item"><div class="legend-dot" style="background:var(--throttle)"></div>Throttle %</div>
+      <div class="legend-item"><div class="legend-dot" style="background:var(--maf)"></div>MAF g/s</div>
+    </div>
+  </div>
+  <canvas id="rolling-chart" height="110"></canvas>
+</div>
+
+<!-- Footer -->
+<div class="footer">
+  <div class="footer-left">
+    <div class="footer-stat">POLLS <span id="stat-polls">0</span></div>
+    <div class="footer-stat">ERRORS <span id="stat-errors">0</span></div>
+    <div class="footer-stat">LAST UPDATE <span id="stat-time">—</span></div>
+  </div>
+  <div>FRONTEND 1 · LIVE SENSOR MONITOR · ECU SIMULATOR → localhost:5000</div>
+</div>
+
+
+<script>
+// ── CONFIG ────────────────────────────────────────────────────
+const SIMULATOR_URL = 'http://localhost:5000/current-reading';
+const HISTORY_LEN   = 60;
+
+// Sensor metadata: key → { id suffix, min, max }
+const SENSORS = {
+  rpm:               { id: 'rpm',      min: 0,   max: 4000 },
+  speed:             { id: 'speed',    min: 0,   max: 200  },
+  throttle_pos:      { id: 'throttle', min: 0,   max: 100  },
+  coolant_temp:      { id: 'coolant',  min: 0,   max: 120  },
+  manifold_pressure: { id: 'manifold', min: 0,   max: 250  },
+  mass_air_flow:     { id: 'maf',      min: 0,   max: 120  },
+  intake_temp:       { id: 'intake',   min: 0,   max: 150  },
+  accel_pedal:       { id: 'accel',    min: 0,   max: 100  },
+  ambient_temp:      { id: 'ambient',  min: 0,   max: 50   },
+};
+
+// ── STATE ──────────────────────────────────────────────────────
+let pollInterval = 500;
+let pollTimer    = null;
+let pollCount    = 0;
+let errorCount   = 0;
+let lastRowIndex = -1;
+
+// History buffers for rolling chart
+const history = {
+  labels:   [],
+  rpm:      [],
+  speed:    [],
+  throttle: [],
+  maf:      [],
+};
+
+// ── CHART SETUP ────────────────────────────────────────────────
+const cssVar = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+
+const ctx = document.getElementById('rolling-chart').getContext('2d');
+const rollingChart = new Chart(ctx, {
+  type: 'line',
+  data: {
+    labels: [],
+    datasets: [
+      {
+        label: 'RPM÷40', data: [], borderColor: '#f0c040',
+        borderWidth: 1.5, pointRadius: 0, tension: 0.3, fill: false,
+      },
+      {
+        label: 'Speed', data: [], borderColor: '#40c8f0',
+        borderWidth: 1.5, pointRadius: 0, tension: 0.3, fill: false,
+      },
+      {
+        label: 'Throttle', data: [], borderColor: '#f06090',
+        borderWidth: 1.5, pointRadius: 0, tension: 0.3, fill: false,
+      },
+      {
+        label: 'MAF', data: [], borderColor: '#40f0a0',
+        borderWidth: 1.5, pointRadius: 0, tension: 0.3, fill: false,
+      },
+    ],
+  },
+  options: {
+    responsive: true,
+    animation: { duration: 0 },
+    interaction: { mode: 'index', intersect: false },
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        backgroundColor: '#0d1117',
+        borderColor: '#1e2d3d',
+        borderWidth: 1,
+        titleColor: '#4a6278',
+        bodyColor: '#cdd9e5',
+        titleFont: { family: 'Share Tech Mono', size: 10 },
+        bodyFont:  { family: 'Share Tech Mono', size: 10 },
+      },
+    },
+    scales: {
+      x: {
+        ticks: { color: '#2a3f52', font: { family: 'Share Tech Mono', size: 9 }, maxTicksLimit: 8 },
+        grid:  { color: '#111820' },
+        border: { color: '#1e2d3d' },
+      },
+      y: {
+        ticks: { color: '#2a3f52', font: { family: 'Share Tech Mono', size: 9 } },
+        grid:  { color: '#111820' },
+        border: { color: '#1e2d3d' },
+        min: 0,
+        max: 220,
+      },
+    },
+  },
+});
+
+// ── HELPERS ────────────────────────────────────────────────────
+function setStatus(state) {
+  const pill = document.getElementById('status-pill');
+  const text = document.getElementById('status-text');
+  pill.className = 'status-pill ' + state;
+  text.textContent = state.toUpperCase();
+}
+
+function fmt(val, decimals = 1) {
+  if (val === null || val === undefined) return '—';
+  return parseFloat(val).toFixed(decimals);
+}
+
+function updateCard(key, value) {
+  const meta = SENSORS[key];
+  if (!meta) return;
+  const el  = document.getElementById('val-' + meta.id);
+  const bar = document.getElementById('bar-' + meta.id);
+  if (!el) return;
+
+  const decimals = (key === 'rpm' || key === 'speed') ? 0 : 1;
+  el.textContent = fmt(value, decimals);
+
+  // Flash
+  el.classList.add('updating');
+  setTimeout(() => el.classList.remove('updating'), 150);
+
+  // Bar fill %
+  const pct = Math.min(100, Math.max(0, ((value - meta.min) / (meta.max - meta.min)) * 100));
+  bar.style.width = pct + '%';
+}
+
+function updateChart(reading) {
+  const label = reading._row_index !== undefined ? String(reading._row_index) : '';
+
+  history.labels.push(label);
+  history.rpm.push(    parseFloat(reading.rpm)          / 40);
+  history.speed.push(  parseFloat(reading.speed));
+  history.throttle.push(parseFloat(reading.throttle_pos));
+  history.maf.push(    parseFloat(reading.mass_air_flow) * 1.5); // scale for visibility
+
+  if (history.labels.length > HISTORY_LEN) {
+    history.labels.shift();
+    history.rpm.shift();
+    history.speed.shift();
+    history.throttle.shift();
+    history.maf.shift();
+  }
+
+  rollingChart.data.labels          = [...history.labels];
+  rollingChart.data.datasets[0].data = [...history.rpm];
+  rollingChart.data.datasets[1].data = [...history.speed];
+  rollingChart.data.datasets[2].data = [...history.throttle];
+  rollingChart.data.datasets[3].data = [...history.maf];
+  rollingChart.update('none');
+}
+
+function updateFooter() {
+  document.getElementById('stat-polls').textContent  = pollCount;
+  document.getElementById('stat-errors').textContent = errorCount;
+  const now = new Date();
+  document.getElementById('stat-time').textContent =
+    now.toTimeString().slice(0, 8);
+}
+
+// ── POLL ──────────────────────────────────────────────────────
+async function poll() {
+  try {
+    const resp = await fetch(SIMULATOR_URL, { cache: 'no-store' });
+
+    if (resp.status === 204) {
+      // Simulator running but stream hasn't started yet
+      setStatus('connecting');
+      document.getElementById('waiting-msg').textContent =
+        'Simulator online — waiting for stream to begin...';
+      pollCount++;
+      updateFooter();
+      return;
+    }
+
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+
+    const data = await resp.json();
+
+    // Hide waiting overlay on first successful reading
+    document.getElementById('waiting').classList.add('hidden');
+    setStatus('live');
+
+    // Update row counter
+    if (data._row_index !== undefined) {
+      document.getElementById('row-idx').textContent = data._row_index;
+    }
+
+    // Update all sensor cards
+    for (const key of Object.keys(SENSORS)) {
+      if (data[key] !== undefined) updateCard(key, data[key]);
+    }
+
+    // Update rolling chart (only when row changes)
+    if (data._row_index !== lastRowIndex) {
+      updateChart(data);
+      lastRowIndex = data._row_index;
+    }
+
+    pollCount++;
+    updateFooter();
+
+  } catch (err) {
+    errorCount++;
+    setStatus('offline');
+    document.getElementById('waiting').classList.remove('hidden');
+    document.getElementById('waiting-msg').textContent =
+      `Cannot reach simulator (localhost:5000) — retrying every ${pollInterval}ms`;
+    updateFooter();
+  }
+}
+
+// ── POLL INTERVAL CONTROL ─────────────────────────────────────
+function startPolling(interval) {
+  if (pollTimer) clearInterval(pollTimer);
+  pollInterval = interval;
+  pollTimer = setInterval(poll, pollInterval);
+  poll(); // immediate first call
+}
+
+document.getElementById('poll-interval').addEventListener('change', function () {
+  startPolling(parseInt(this.value));
+});
+
+// ── START ─────────────────────────────────────────────────────
+startPolling(pollInterval);
+</script>
+</body>
+</html>

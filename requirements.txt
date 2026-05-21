@@ -1,0 +1,22 @@
+# automotive-demo requirements
+# Python version: 3.12.11 (tested on DemoDay conda env)
+# Install with: pip install -r requirements.txt
+
+# Web framework & HTTP
+flask==3.0.3
+flask-cors==4.0.1
+requests==2.32.3
+
+# ML / data
+# tensorflow >= 2.16.0 required for Python 3.12 support (was 2.15.0)
+tensorflow==2.16.1
+scikit-learn==1.5.0
+numpy==1.26.4
+pandas==2.2.2
+joblib==1.4.2
+
+# Async / utilities
+python-dotenv==1.0.1
+
+# Dev / notebook
+notebook

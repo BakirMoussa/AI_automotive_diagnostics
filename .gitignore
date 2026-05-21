@@ -1,0 +1,9 @@
+.env
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+models/*.keras
+models/*.pkl
+data/*.csv
+.DS_Store
+__MACOSX/

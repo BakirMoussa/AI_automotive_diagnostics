@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Automotive Anomaly Detection</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:        #0d0f14;
+    --surface:   #161920;
+    --surface2:  #1e222c;
+    --border:    #2a2f3d;
+    --text:      #e2e6f0;
+    --muted:     #6b7592;
+    --green:     #22c55e;
+    --amber:     #f59e0b;
+    --red:       #ef4444;
+    --blue:      #3b82f6;
+    --cyan:      #06b6d4;
+    --font-mono: 'IBM Plex Mono', monospace;
+    --font-sans: 'IBM Plex Sans', sans-serif;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    min-height: 100vh;
+    padding: 16px;
+  }
+
+  /* ── Header ─────────────────────────────────────────────────── */
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 20px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    margin-bottom: 14px;
+  }
+  .header-left { display: flex; align-items: center; gap: 14px; }
+  .logo-icon {
+    width: 36px; height: 36px; border-radius: 8px;
+    background: var(--blue); display: flex; align-items: center;
+    justify-content: center; font-size: 18px;
+  }
+  .header-title { font-size: 15px; font-weight: 600; letter-spacing: 0.02em; }
+  .header-sub   { font-size: 11px; color: var(--muted); margin-top: 1px; font-family: var(--font-mono); }
+  .header-right { display: flex; align-items: center; gap: 20px; }
+  .conn-badge {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 11px; font-family: var(--font-mono);
+    color: var(--muted);
+  }
+  .conn-dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--muted);
+    transition: background 0.4s;
+  }
+  .conn-dot.live { background: var(--green); box-shadow: 0 0 6px var(--green); animation: pulse 2s infinite; }
+  .conn-dot.alert { background: var(--red); box-shadow: 0 0 6px var(--red); animation: pulse 0.6s infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
+
+  .anomaly-banner {
+    display: none;
+    padding: 10px 20px;
+    background: rgba(239,68,68,0.12);
+    border: 1px solid rgba(239,68,68,0.4);
+    border-radius: 8px;
+    margin-bottom: 14px;
+    font-size: 13px;
+    font-family: var(--font-mono);
+    color: var(--red);
+    animation: fadeIn 0.3s ease;
+  }
+  .anomaly-banner.visible { display: flex; align-items: center; gap: 10px; }
+  @keyframes fadeIn { from { opacity:0; transform:translateY(-4px); } to { opacity:1; transform:none; } }
+
+  /* ── Main grid ───────────────────────────────────────────────── */
+  .main-grid {
+    display: grid;
+    grid-template-columns: 1fr 340px;
+    grid-template-rows: auto auto 1fr;
+    gap: 14px;
+  }
+
+  /* ── Gauges ──────────────────────────────────────────────────── */
+  .gauges-section {
+    grid-column: 1; grid-row: 1;
+  }
+  .section-label {
+    font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase;
+    color: var(--muted); font-family: var(--font-mono);
+    margin-bottom: 8px;
+  }
+  .gauges-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+  }
+  .gauge-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    transition: border-color 0.3s, background 0.3s;
+    position: relative;
+    overflow: hidden;
+  }
+  .gauge-card.warn  { border-color: rgba(245,158,11,0.5); background: rgba(245,158,11,0.04); }
+  .gauge-card.crit  { border-color: rgba(239,68,68,0.6);  background: rgba(239,68,68,0.06);  }
+  .gauge-card.crit::before {
+    content: ''; position: absolute; inset: 0;
+    background: rgba(239,68,68,0.03);
+    animation: cardPulse 1s infinite;
+  }
+  @keyframes cardPulse { 0%,100%{opacity:1} 50%{opacity:0} }
+
+  .gauge-label { font-size: 10px; color: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; font-family: var(--font-mono); }
+  .gauge-value {
+    font-size: 28px; font-weight: 500; font-family: var(--font-mono);
+    margin: 6px 0 2px; letter-spacing: -0.02em;
+    transition: color 0.3s;
+    color: var(--text);
+  }
+  .gauge-card.warn .gauge-value { color: var(--amber); }
+  .gauge-card.crit .gauge-value { color: var(--red); }
+  .gauge-unit  { font-size: 11px; color: var(--muted); font-family: var(--font-mono); }
+  .gauge-bar-track {
+    height: 3px; background: var(--surface2);
+    border-radius: 2px; margin-top: 10px; overflow: hidden;
+  }
+  .gauge-bar-fill {
+    height: 100%; border-radius: 2px;
+    background: var(--green);
+    transition: width 0.5s ease, background 0.3s;
+    min-width: 2px;
+  }
+  .gauge-card.warn .gauge-bar-fill { background: var(--amber); }
+  .gauge-card.crit .gauge-bar-fill { background: var(--red); }
+
+  /* ── Pipeline ────────────────────────────────────────────────── */
+  .pipeline-section {
+    grid-column: 1; grid-row: 2;
+  }
+  .pipeline {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 18px 20px;
+    display: flex;
+    align-items: center;
+    gap: 0;
+    overflow-x: auto;
+  }
+  .pipe-node {
+    flex-shrink: 0;
+    display: flex; flex-direction: column; align-items: center;
+    gap: 6px;
+  }
+  .pipe-box {
+    padding: 10px 16px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: 11px; font-family: var(--font-mono);
+    text-align: center; white-space: nowrap;
+    transition: border-color 0.3s, background 0.3s;
+    min-width: 110px;
+  }
+  .pipe-box .pipe-title { font-weight: 500; color: var(--text); }
+  .pipe-box .pipe-sub   { color: var(--muted); font-size: 10px; margin-top: 3px; }
+  .pipe-box.active      { border-color: var(--blue); background: rgba(59,130,246,0.08); }
+  .pipe-box.anomaly     { border-color: var(--red);  background: rgba(239,68,68,0.08); }
+  .pipe-box.ok          { border-color: var(--green);background: rgba(34,197,94,0.08); }
+
+  .pipe-arrow {
+    flex: 1; min-width: 30px; height: 2px;
+    position: relative; display: flex; align-items: center;
+  }
+  .pipe-arrow-line {
+    flex: 1; height: 2px; background: var(--border);
+    position: relative; overflow: hidden;
+  }
+  .pipe-arrow-line.flowing::after {
+    content: '';
+    position: absolute; top: 0; left: -60%;
+    width: 60%; height: 100%;
+    background: linear-gradient(90deg, transparent, var(--blue), transparent);
+    animation: flow 1.2s linear infinite;
+  }
+  .pipe-arrow-line.flowing.alert::after {
+    background: linear-gradient(90deg, transparent, var(--red), transparent);
+  }
+  @keyframes flow { to { left: 100%; } }
+  .pipe-arrow-head {
+    width: 0; height: 0;
+    border-top: 5px solid transparent;
+    border-bottom: 5px solid transparent;
+    border-left: 7px solid var(--border);
+    flex-shrink: 0;
+    transition: border-left-color 0.3s;
+  }
+  .pipe-arrow.flowing .pipe-arrow-head { border-left-color: var(--blue); }
+  .pipe-arrow.flowing.alert .pipe-arrow-head { border-left-color: var(--red); }
+
+  /* ── Score chart (right column, row 1+2) ────────────────────── */
+  .score-section {
+    grid-column: 2; grid-row: 1 / 3;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .score-big {
+    text-align: center; padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .score-big-label { font-size: 10px; color: var(--muted); font-family: var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; }
+  .score-big-value {
+    font-size: 38px; font-weight: 500;
+    font-family: var(--font-mono); letter-spacing: -0.02em;
+    margin: 6px 0; color: var(--green);
+    transition: color 0.3s;
+  }
+  .score-big-value.warn  { color: var(--amber); }
+  .score-big-value.crit  { color: var(--red); }
+  .score-big-status {
+    display: inline-block; padding: 3px 10px;
+    border-radius: 20px; font-size: 10px;
+    font-family: var(--font-mono); letter-spacing: 0.08em;
+    background: rgba(34,197,94,0.15); color: var(--green);
+    transition: background 0.3s, color 0.3s;
+  }
+  .score-big-status.anomaly { background: rgba(239,68,68,0.15); color: var(--red); }
+  .chart-wrap { position: relative; flex: 1; min-height: 180px; }
+
+  /* ── LLM panel ───────────────────────────────────────────────── */
+  .llm-section {
+    grid-column: 1 / 3; grid-row: 3;
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 14px;
+  }
+  .llm-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 18px;
+    min-height: 160px;
+    transition: border-color 0.4s;
+  }
+  .llm-card.has-content { border-color: rgba(59,130,246,0.4); }
+  .llm-card-header {
+    display: flex; align-items: center; gap: 8px;
+    margin-bottom: 12px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .llm-role-badge {
+    font-size: 10px; font-family: var(--font-mono);
+    letter-spacing: 0.08em; padding: 3px 8px;
+    border-radius: 4px; font-weight: 500;
+  }
+  .badge-driver   { background: rgba(6,182,212,0.15);  color: var(--cyan); }
+  .badge-mechanic { background: rgba(59,130,246,0.15); color: var(--blue); }
+  .llm-severity {
+    margin-left: auto; font-size: 10px;
+    font-family: var(--font-mono); padding: 2px 8px;
+    border-radius: 4px;
+  }
+  .sev-low      { background: rgba(34,197,94,0.15);  color: var(--green); }
+  .sev-medium   { background: rgba(245,158,11,0.15); color: var(--amber); }
+  .sev-high     { background: rgba(239,68,68,0.15);  color: var(--red); }
+  .sev-critical { background: rgba(239,68,68,0.25);  color: var(--red);  animation: pulse 1s infinite; }
+  .llm-body {
+    font-size: 13px; line-height: 1.6; color: var(--text);
+    white-space: pre-wrap;
+  }
+  .llm-placeholder {
+    color: var(--muted); font-style: italic;
+    font-size: 12px; font-family: var(--font-mono);
+  }
+  .llm-dtcs {
+    margin-top: 10px;
+    display: flex; flex-wrap: wrap; gap: 6px;
+  }
+  .dtc-badge {
+    font-size: 10px; font-family: var(--font-mono);
+    padding: 2px 8px; border-radius: 4px;
+    background: rgba(239,68,68,0.12); color: var(--red);
+    border: 1px solid rgba(239,68,68,0.25);
+  }
+
+  /* notification toast */
+  .toast {
+    position: fixed; bottom: 24px; right: 24px;
+    background: var(--surface); border: 1px solid var(--red);
+    border-radius: 10px; padding: 14px 18px;
+    max-width: 320px; box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+    transform: translateY(80px); opacity: 0;
+    transition: transform 0.3s ease, opacity 0.3s ease;
+    z-index: 100;
+  }
+  .toast.show { transform: translateY(0); opacity: 1; }
+  .toast-title { font-size: 12px; font-weight: 600; color: var(--red); font-family: var(--font-mono); margin-bottom: 4px; }
+  .toast-body  { font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="header-left">
+    <div class="logo-icon">🚗</div>
+    <div>
+      <div class="header-title">Automotive Anomaly Detection</div>
+      <div class="header-sub">OBD-II · Autoencoder · LLM Diagnostics</div>
+    </div>
+  </div>
+  <div class="header-right">
+    <div class="conn-badge">
+      <div class="conn-dot" id="edge-dot"></div>
+      <span id="edge-status">edge: connecting</span>
+    </div>
+    <div class="conn-badge">
+      <div class="conn-dot" id="cloud-dot"></div>
+      <span id="cloud-status">cloud: connecting</span>
+    </div>
+    <div class="conn-badge" style="font-size:12px; color:var(--text);" id="row-counter">row —</div>
+  </div>
+</div>
+
+<div class="anomaly-banner" id="anomaly-banner">
+  ⚠ ANOMALY DETECTED &nbsp;·&nbsp; <span id="banner-detail">—</span>
+</div>
+
+<div class="main-grid">
+
+  <!-- gauges -->
+  <div class="gauges-section">
+    <div class="section-label">Live sensor readings</div>
+    <div class="gauges-grid" id="gauges-grid"></div>
+  </div>
+
+  <!-- pipeline -->
+  <div class="pipeline-section">
+    <div class="section-label">Data processing pipeline</div>
+    <div class="pipeline">
+      <div class="pipe-node">
+        <div class="pipe-box active" id="pipe-ecu">
+          <div class="pipe-title">ECU / OBD-II</div>
+          <div class="pipe-sub" id="pipe-ecu-sub">streaming</div>
+        </div>
+      </div>
+      <div class="pipe-arrow flowing" id="arrow-1">
+        <div class="pipe-arrow-line flowing" id="line-1"></div>
+        <div class="pipe-arrow-head"></div>
+      </div>
+      <div class="pipe-node">
+        <div class="pipe-box" id="pipe-edge">
+          <div class="pipe-title">Edge Device</div>
+          <div class="pipe-sub" id="pipe-edge-sub">autoencoder</div>
+        </div>
+      </div>
+      <div class="pipe-arrow" id="arrow-2">
+        <div class="pipe-arrow-line" id="line-2"></div>
+        <div class="pipe-arrow-head"></div>
+      </div>
+      <div class="pipe-node">
+        <div class="pipe-box" id="pipe-filter">
+          <div class="pipe-title">Anomaly Filter</div>
+          <div class="pipe-sub" id="pipe-filter-sub">MSE threshold</div>
+        </div>
+      </div>
+      <div class="pipe-arrow" id="arrow-3">
+        <div class="pipe-arrow-line" id="line-3"></div>
+        <div class="pipe-arrow-head"></div>
+      </div>
+      <div class="pipe-node">
+        <div class="pipe-box" id="pipe-cloud">
+          <div class="pipe-title">Cloud Backend</div>
+          <div class="pipe-sub" id="pipe-cloud-sub">waiting</div>
+        </div>
+      </div>
+      <div class="pipe-arrow" id="arrow-4">
+        <div class="pipe-arrow-line" id="line-4"></div>
+        <div class="pipe-arrow-head"></div>
+      </div>
+      <div class="pipe-node">
+        <div class="pipe-box" id="pipe-llm">
+          <div class="pipe-title">LLM Agent</div>
+          <div class="pipe-sub" id="pipe-llm-sub">idle</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- score + chart -->
+  <div class="score-section">
+    <div class="section-label">Anomaly score</div>
+    <div class="score-big">
+      <div class="score-big-label">MSE score</div>
+      <div class="score-big-value" id="score-value">0.00000</div>
+      <div class="score-big-status" id="score-status">NORMAL</div>
+    </div>
+    <div style="font-size:10px; color:var(--muted); font-family:var(--font-mono); text-align:right;">
+      threshold: 0.02820
+    </div>
+    <div class="chart-wrap">
+      <canvas id="scoreChart" role="img" aria-label="Anomaly score timeline">MSE score over time.</canvas>
+    </div>
+  </div>
+
+  <!-- LLM outputs -->
+  <div class="llm-section">
+    <div class="llm-card" id="driver-card">
+      <div class="llm-card-header">
+        <span class="llm-role-badge badge-driver">DRIVER</span>
+        <span style="font-size:12px; color:var(--muted);">guidance</span>
+        <span class="llm-severity" id="driver-severity" style="display:none"></span>
+      </div>
+      <div class="llm-body llm-placeholder" id="driver-body">
+        Waiting for anomaly detection…
+      </div>
+    </div>
+    <div class="llm-card" id="mechanic-card">
+      <div class="llm-card-header">
+        <span class="llm-role-badge badge-mechanic">MECHANIC</span>
+        <span style="font-size:12px; color:var(--muted);">diagnostic report</span>
+        <div class="llm-dtcs" id="mechanic-dtcs" style="margin:0;"></div>
+      </div>
+      <div class="llm-body llm-placeholder" id="mechanic-body">
+        Waiting for anomaly detection…
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast">
+  <div class="toast-title">⚠ DRIVER ALERT</div>
+  <div class="toast-body" id="toast-body"></div>
+</div>
+
+<script>
+const EDGE_URL  = 'http://localhost:5001';
+const CLOUD_URL = 'http://localhost:5002';
+const THRESHOLD = 0.0282;
+
+const SENSORS = [
+  { key: 'coolant_temp',      label: 'Coolant Temp',       unit: '°C',  min: 0,   max: 130, warnLo: null, warnHi: 105, critLo: null, critHi: 112 },
+  { key: 'manifold_pressure', label: 'Manifold Pressure',  unit: 'kPa', min: 0,   max: 110, warnLo: 15,   warnHi: null, critLo: 10,  critHi: null },
+  { key: 'rpm',               label: 'Engine RPM',         unit: 'RPM', min: 0,   max: 7000, warnLo: null, warnHi: 5000, critLo: null, critHi: 6500 },
+  { key: 'speed',             label: 'Speed',              unit: 'km/h',min: 0,   max: 200,  warnLo: null, warnHi: 140,  critLo: null, critHi: 180 },
+  { key: 'intake_temp',       label: 'Intake Temp',        unit: '°C',  min: -10, max: 60,   warnLo: null, warnHi: 45,   critLo: null, critHi: 55 },
+  { key: 'mass_air_flow',     label: 'Mass Air Flow',      unit: 'g/s', min: 0,   max: 30,   warnLo: null, warnHi: null, critLo: null, critHi: null },
+  { key: 'throttle_pos',      label: 'Throttle Pos',       unit: '%',   min: 0,   max: 100,  warnLo: null, warnHi: null, critLo: null, critHi: null },
+  { key: 'ambient_temp',      label: 'Ambient Temp',       unit: '°C',  min: -20, max: 50,   warnLo: null, warnHi: null, critLo: null, critHi: null },
+  { key: 'accel_pedal',       label: 'Accel Pedal',        unit: '%',   min: 0,   max: 100,  warnLo: null, warnHi: null, critLo: null, critHi: null },
+];
+
+function sensorLevel(s, v) {
+  if ((s.critLo !== null && v < s.critLo) || (s.critHi !== null && v > s.critHi)) return 'crit';
+  if ((s.warnLo !== null && v < s.warnLo) || (s.warnHi !== null && v > s.warnHi)) return 'warn';
+  return 'ok';
+}
+
+function barPct(s, v) {
+  return Math.min(100, Math.max(0, ((v - s.min) / (s.max - s.min)) * 100)).toFixed(1);
+}
+
+// Build gauge cards
+const grid = document.getElementById('gauges-grid');
+SENSORS.forEach(s => {
+  grid.innerHTML += `
+    <div class="gauge-card" id="gauge-${s.key}">
+      <div class="gauge-label">${s.label}</div>
+      <div class="gauge-value" id="val-${s.key}">—</div>
+      <div class="gauge-unit">${s.unit}</div>
+      <div class="gauge-bar-track"><div class="gauge-bar-fill" id="bar-${s.key}" style="width:0%"></div></div>
+    </div>`;
+});
+
+// Score chart
+const scoreHistory = { labels: [], data: [] };
+const MAX_POINTS = 80;
+const ctx = document.getElementById('scoreChart').getContext('2d');
+const scoreChart = new Chart(ctx, {
+  type: 'line',
+  data: {
+    labels: scoreHistory.labels,
+    datasets: [{
+      label: 'MSE',
+      data: scoreHistory.data,
+      borderColor: '#22c55e',
+      borderWidth: 1.5,
+      pointRadius: 0,
+      tension: 0.3,
+      fill: true,
+      backgroundColor: 'rgba(34,197,94,0.06)',
+    }, {
+      label: 'Threshold',
+      data: [],
+      borderColor: 'rgba(239,68,68,0.5)',
+      borderWidth: 1,
+      borderDash: [4, 4],
+      pointRadius: 0,
+      fill: false,
+    }]
+  },
+  options: {
+    responsive: true, maintainAspectRatio: false,
+    animation: false,
+    plugins: { legend: { display: false } },
+    scales: {
+      x: { display: false },
+      y: {
+        min: 0,
+        ticks: { color: '#6b7592', font: { family: 'IBM Plex Mono', size: 10 }, maxTicksLimit: 5 },
+        grid: { color: 'rgba(255,255,255,0.04)' },
+      }
+    }
+  }
+});
+
+function pushScore(score, ts) {
+  const label = new Date(ts * 1000).toLocaleTimeString();
+  scoreHistory.labels.push(label);
+  scoreHistory.data.push(score);
+  if (scoreHistory.labels.length > MAX_POINTS) {
+    scoreHistory.labels.shift();
+    scoreHistory.data.shift();
+  }
+  scoreChart.data.labels = scoreHistory.labels;
+  scoreChart.data.datasets[0].data = scoreHistory.data;
+  scoreChart.data.datasets[0].borderColor = score > THRESHOLD ? '#ef4444' : '#22c55e';
+  scoreChart.data.datasets[0].backgroundColor = score > THRESHOLD ? 'rgba(239,68,68,0.06)' : 'rgba(34,197,94,0.06)';
+  // threshold line
+  scoreChart.data.datasets[1].data = Array(scoreHistory.data.length).fill(THRESHOLD);
+  scoreChart.update('none');
+}
+
+// Update gauge DOM
+function updateGauge(s, value) {
+  const level = sensorLevel(s, value);
+  const card  = document.getElementById(`gauge-${s.key}`);
+  const val   = document.getElementById(`val-${s.key}`);
+  const bar   = document.getElementById(`bar-${s.key}`);
+  card.className = `gauge-card ${level === 'ok' ? '' : level}`;
+  const decimals = (s.unit === 'RPM' || s.unit === 'km/h') ? 0 : 1;
+  val.textContent = value.toFixed(decimals);
+  bar.style.width  = barPct(s, value) + '%';
+}
+
+// Pipeline state helpers
+let isTransmitting = false;
+function setPipelineAlert(on) {
+  const nodes = ['pipe-edge', 'pipe-filter', 'pipe-cloud', 'pipe-llm'];
+  const lines = ['line-2', 'line-3', 'line-4'];
+  const arrows = ['arrow-2', 'arrow-3', 'arrow-4'];
+  if (on) {
+    nodes.forEach(id => document.getElementById(id).className = 'pipe-box anomaly');
+    lines.forEach(id  => { document.getElementById(id).className = 'pipe-arrow-line flowing alert'; });
+    arrows.forEach(id => { document.getElementById(id).className = 'pipe-arrow flowing alert'; });
+    document.getElementById('pipe-filter-sub').textContent = 'anomaly!';
+    document.getElementById('pipe-cloud-sub').textContent  = 'receiving buffer';
+    document.getElementById('pipe-llm-sub').textContent    = 'diagnosing';
+  } else {
+    nodes.forEach(id => document.getElementById(id).className = 'pipe-box ok');
+    lines.forEach(id  => { document.getElementById(id).className = 'pipe-arrow-line'; });
+    arrows.forEach(id => { document.getElementById(id).className = 'pipe-arrow'; });
+    document.getElementById('pipe-filter-sub').textContent = 'normal';
+    document.getElementById('pipe-cloud-sub').textContent  = 'standby';
+    document.getElementById('pipe-llm-sub').textContent    = 'idle';
+  }
+}
+
+// Banner
+function setBanner(on, detail) {
+  const el = document.getElementById('anomaly-banner');
+  el.classList.toggle('visible', on);
+  if (on) document.getElementById('banner-detail').textContent = detail;
+}
+
+// Score display
+function updateScore(score, anomaly) {
+  const el = document.getElementById('score-value');
+  const st = document.getElementById('score-status');
+  el.textContent = score.toFixed(5);
+  if (anomaly) {
+    el.className = 'score-big-value crit';
+    st.textContent = 'ANOMALY';
+    st.className   = 'score-big-status anomaly';
+  } else {
+    el.className = 'score-big-value';
+    st.textContent = 'NORMAL';
+    st.className   = 'score-big-status';
+  }
+}
+
+// Toast notification
+let toastTimer = null;
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  document.getElementById('toast-body').textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 8000);
+}
+
+// LLM panel
+function updateLLM(event) {
+  const d   = event.diagnosis;
+  const sev = d.severity || 'medium';
+
+  // Driver card
+  const dCard = document.getElementById('driver-card');
+  dCard.classList.add('has-content');
+  document.getElementById('driver-body').className = 'llm-body';
+  document.getElementById('driver-body').textContent = d.driver_message;
+  const dSev = document.getElementById('driver-severity');
+  dSev.style.display  = 'inline-block';
+  dSev.className = `llm-severity sev-${sev}`;
+  dSev.textContent    = sev.toUpperCase();
+
+  // Mechanic card
+  const mCard = document.getElementById('mechanic-card');
+  mCard.classList.add('has-content');
+  document.getElementById('mechanic-body').className = 'llm-body';
+  document.getElementById('mechanic-body').textContent = d.mechanic_report;
+
+  // DTCs
+  const dtcEl = document.getElementById('mechanic-dtcs');
+  dtcEl.innerHTML = '';
+  (event.dtcs || []).forEach(dtc => {
+    dtcEl.innerHTML += `<span class="dtc-badge">${dtc.code}</span>`;
+  });
+
+  // Toast for driver
+  showToast(d.driver_message.split('.')[0] + '.');
+}
+
+// ── Polling ────────────────────────────────────────────────────
+let rowIndex = 0;
+let lastCloudEventTs = null;
+
+async function pollEdge() {
+  try {
+    // Latest sensor reading
+    const rResp = await fetch(`${EDGE_URL}/latest_reading`, { signal: AbortSignal.timeout(800) });
+    if (rResp.ok) {
+      const reading = await rResp.json();
+      if (Object.keys(reading).length > 0) {
+        SENSORS.forEach(s => {
+          if (reading[s.key] !== undefined) updateGauge(s, reading[s.key]);
+        });
+        rowIndex++;
+        document.getElementById('row-counter').textContent = `row ${rowIndex}`;
+      }
+      document.getElementById('edge-dot').className   = 'conn-dot live';
+      document.getElementById('edge-status').textContent = 'edge: live';
+    }
+
+    // Status (score + transmitting flag)
+    const sResp = await fetch(`${EDGE_URL}/status`, { signal: AbortSignal.timeout(800) });
+    if (sResp.ok) {
+      const status = await sResp.json();
+      const score  = status.latest_mse_score || 0;
+      const anom   = status.is_anomaly || false;
+      pushScore(score, Date.now() / 1000);
+      updateScore(score, anom);
+
+      if (anom !== isTransmitting) {
+        isTransmitting = anom;
+        setPipelineAlert(anom);
+        if (anom) {
+          document.getElementById('edge-dot').className   = 'conn-dot alert';
+          setBanner(true, `MSE ${score.toFixed(5)} > threshold ${THRESHOLD}`);
+        } else {
+          setBanner(false, '');
+        }
+      }
+
+      const bufPages = status.buffer_pages || 0;
+      document.getElementById('pipe-edge-sub').textContent =
+        `buf: ${bufPages} pages`;
+    }
+  } catch (e) {
+    document.getElementById('edge-dot').className    = 'conn-dot';
+    document.getElementById('edge-status').textContent = 'edge: offline';
+  }
+}
+
+async function pollCloud() {
+  try {
+    const resp = await fetch(`${CLOUD_URL}/latest`, { signal: AbortSignal.timeout(1500) });
+    if (resp.ok) {
+      const data = await resp.json();
+      document.getElementById('cloud-dot').className    = 'conn-dot live';
+      document.getElementById('cloud-status').textContent = 'cloud: live';
+      document.getElementById('pipe-cloud-sub').textContent = 'connected';
+
+      if (data.status === 'ok' && data.event) {
+        const event = data.event;
+        if (event.timestamp !== lastCloudEventTs) {
+          lastCloudEventTs = event.timestamp;
+          updateLLM(event);
+          document.getElementById('pipe-llm-sub').textContent = 'diagnosis ready';
+        }
+      }
+    }
+  } catch (e) {
+    document.getElementById('cloud-dot').className    = 'conn-dot';
+    document.getElementById('cloud-status').textContent = 'cloud: offline';
+  }
+}
+
+// Start polling
+setInterval(pollEdge,  1000);
+setInterval(pollCloud, 2000);
+pollEdge();
+pollCloud();
+</script>
+</body>
+</html>
